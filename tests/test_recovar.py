@@ -9,10 +9,9 @@ asserted directly rather than assumed.
 
 from __future__ import annotations
 
-import struct
-
 import pytest
 
+from tests.conftest import write_npy
 from wiggles_em.populations import WeightSource
 from wiggles_em.recovar import (
     export_instructions,
@@ -20,20 +19,6 @@ from wiggles_em.recovar import (
     read_density_job,
     read_stable_states,
 )
-
-
-def write_npy(path, values, descr="<f8"):
-    """A minimal 1-D .npy, matching what numpy would write."""
-    fmt = {"<f8": "d", "<f4": "f"}[descr]
-    header = f"{{'descr': '{descr}', 'fortran_order': False, 'shape': ({len(values)},), }}"
-    header += " " * ((64 - (10 + len(header)) % 64) % 64) + "\n"
-    path.write_bytes(
-        b"\x93NUMPY\x01\x00"
-        + struct.pack("<H", len(header))
-        + header.encode("latin1")
-        + struct.pack(f"<{len(values)}{fmt}", *values)
-    )
-    return path
 
 
 @pytest.fixture
@@ -181,15 +166,7 @@ def test_free_energy_survives_the_round_trip(tmp_path):
 def test_a_2d_npy_is_refused_rather_than_flattened(tmp_path):
     """A density grid is not a weight vector, and flattening one would produce
     a plausible-looking distribution over nothing."""
-    path = tmp_path / "grid.npy"
-    header = "{'descr': '<f8', 'fortran_order': False, 'shape': (2, 2), }"
-    header += " " * ((64 - (10 + len(header)) % 64) % 64) + "\n"
-    path.write_bytes(
-        b"\x93NUMPY\x01\x00"
-        + struct.pack("<H", len(header))
-        + header.encode("latin1")
-        + struct.pack("<4d", 1.0, 2.0, 3.0, 4.0)
-    )
+    path = write_npy(tmp_path / "grid.npy", [1.0, 2.0, 3.0, 4.0], shape=(2, 2))
 
     with pytest.raises(ValueError, match="one-dimensional"):
         read_deconvolved_weights(path)
@@ -204,12 +181,7 @@ def test_a_multi_column_text_file_is_refused(tmp_path):
 
 
 def test_an_object_array_is_refused_rather_than_unpickled(tmp_path):
-    path = tmp_path / "obj.npy"
-    header = "{'descr': '|O', 'fortran_order': False, 'shape': (2,), }"
-    header += " " * ((64 - (10 + len(header)) % 64) % 64) + "\n"
-    path.write_bytes(
-        b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode("latin1")
-    )
+    path = write_npy(tmp_path / "obj.npy", descr="|O", shape=(2,))
 
     with pytest.raises(ValueError, match="unpickling runs whatever code"):
         read_deconvolved_weights(path)
@@ -221,3 +193,13 @@ def test_an_empty_file_is_refused(tmp_path):
 
     with pytest.raises(ValueError, match="no weights found"):
         read_deconvolved_weights(path)
+
+
+def test_a_corrupt_coordinate_line_is_refused_rather_than_dropped(tmp_path):
+    """read_stable_states shares the row reader, and silently dropping a line
+    here loses a whole latent state."""
+    root = tmp_path / "job"
+    root.mkdir()
+    (root / "stable_state_all_coords.txt").write_text("1.0 2.0\nNaN-ish junk\n3.0 4.0\n")
+    with pytest.raises(ValueError, match="line 2 does not parse"):
+        read_stable_states(root)

@@ -107,15 +107,57 @@ it **merged as protean PR #69**, and `Isosurface` now lowers (PR 73).
 
 ### D4. Ops protean cannot honour
 
-`Frames`, `Morph` and `Arrows` have no protean equivalent. The design says
-refuse rather than approximate, and `Refused` exists for exactly this.
+`Morph` and `Arrows` have no protean equivalent. The design says refuse rather
+than approximate, and `Refused` exists for exactly this.
 
 **Decision: refuse explicitly, with a message naming what is missing.**
 
-**The price, stated plainly:** `Frames` is what `latent_traverse_view` needs,
-and a latent traversal is arguably the most valuable cryo-EM view protean could
-offer. Refusing means **protean cannot do latent traversals** until a movie
-timeline exists in Mol\*. That is a protean roadmap item, not a wiggles-em one.
+**The protean line numbers below are as of 2026-08-17 and will rot.** protean
+moves faster than any repo here, and this section's own lesson is that a
+written-down table is not the authority. Treat each citation as "there was a
+`frame` tool in `server.py`", not as a location — and re-derive by grepping for
+the *name* if it has moved.
+
+**`Frames` was wrongly listed here, and the correction matters — 2026-08-17.**
+This section used to say `Frames` had no protean equivalent and that protean
+therefore could not do latent traversals. **That is false, and it was false when
+written.** protean has a `frame` tool (`server.py:1314`) driving a viewer action
+(`dispatch.ts:1047`) that steps a loaded trajectory by `modelIndex`, validated
+against the trajectory's own `frameCount` and read back off the rebuilt state
+tree rather than echoed. It is covered by a real-browser differential test
+(`tests/test_render_differential.py:1057`) over 1L2Y — Trp-cage, 38 NMR models —
+which asserts the frame count, that stepping changes pixels, that every frame
+still draws the molecule, that returning to a frame reproduces it byte-identically,
+and that an out-of-range index is refused rather than clamped.
+
+protean also *disables* Mol\*'s own animation and trajectory-transport buttons
+(`viewer/src/main.ts:112-113`), deliberately, because they step frames without
+telling the analysis layer. A control is not disabled because it is absent.
+
+**The real gap is a shape mismatch, not an absence.** protean's playback is
+**model-indexed**: it selects a `modelIndex` within a parsed trajectory of
+atomic models. `Frames` is **surface-based**: "each frame is an isosurface
+already emitted by an `Isosurface` op". Neither viewer exposes a
+volume-indexed timeline, so an isosurface sequence still cannot be stepped as
+one — but a *multi-model structure* can, natively, in both viewers.
+
+**How this got wrong twice over.** The first version of the op table was read
+off protean's `_call` sites, and the lesson recorded below was that a vocabulary
+audit is not an interface audit. This row is the same error with the sign
+flipped: the audit found no action whose arguments matched `Frames`, and that
+was written down as the *capability* being missing. Absence of a matching
+argument shape is not absence of the capability. **Ask the viewer, not the
+table** — and protean's own refusal message (`backends/molstar.py:911`, "Mol\*
+has no movie timeline here") states the false version and should be corrected
+in protean.
+
+**The price, restated correctly:** `latent_traverse_view` is still unavailable in
+protean, because its frames are isosurfaces and protean's playback indexes
+models. But the missing piece is now a **volume-indexed timeline**, which is a
+much smaller ask than "a movie timeline" and may not even be needed: any view
+whose states are *atomic models* can be stepped in protean today. That reframes
+it from a capability protean lacks to a binding this integration has not
+written.
 
 ### D5. protean going public, and PyPI later
 
@@ -151,7 +193,7 @@ all three were "available".
 | `Delete` | `remove` | available |
 | `Legend` | — (report text, no viewer call) | n/a |
 | `Isosurface` | volume action + `unit` | available (protean PR 73); **refuse** with a carve |
-| `Frames` | — | refuse |
+| `Frames` | `frame` (model-indexed) | **refuse** — shape mismatch, not absence; see D4 |
 | `Morph` | — | refuse |
 | `Arrows` | — | refuse |
 | `Scatter` | — | refuse (forbidden by I2 anyway) |
@@ -190,6 +232,13 @@ finding about the seam.
 action with this name exist", and the question that mattered was "can its
 arguments carry what the op means". Two different questions, one of which looks
 like the other. A vocabulary audit is not an interface audit.
+
+**And the lesson has a second half, learned on the `Frames` row in D4.** The
+audit can fail in *either* direction. Finding an action whose name matches
+overstates support; finding no action whose arguments match understates the
+*viewer*, because the op's shape is one way to reach a capability and not the
+only one. Both errors were written into this table as though the table were the
+authority. It is not — the viewer is.
 
 ---
 

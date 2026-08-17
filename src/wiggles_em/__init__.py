@@ -34,7 +34,18 @@ Layout:
 ``deformation``         ``deformation_view``
 ``composition``         ``composition_view`` — occupancy in the *other* sense
 ``provenance``          where a volume came from; the default is UNKNOWN
+``populations``         state occupancies and how they were computed
+``npy``                 the one ``.npy`` parser, shared by the readers below
+``weights``             reading a weight vector, whatever produced it
+``recovar``             RECOVAR's density job — the deconvolved route
+``relion``              RELION's class distribution — the commonest route
 ======================  ====================================================
+
+The last four are **not views and draw nothing.** They read and label
+populations, which is the half of occupancy a viewer cannot supply: the same
+list of floats means a measurement or a biased count depending only on how it
+was computed, and no file records that. See ``populations`` for why the source
+travels with the number.
 
 Everything above ``port`` is pure: the whole suite runs against ``FakePort``
 with no viewer installed at all.
@@ -62,6 +73,8 @@ from wiggles_em.port import BridgePort, FakePort, PortError, PymolPort, SendRequ
 from wiggles_em.provenance import Provenance, declare, provenance_of
 from wiggles_em.qscore import qscore_view
 from wiggles_em.recovar import DensityJob, read_deconvolved_weights, read_density_job
+from wiggles_em.relion import Classification, read_class_distribution
+from wiggles_em.weights import read_weights
 
 #: The tool-level entry points a host exposes to its users, by name.
 #:
@@ -138,6 +151,9 @@ __all__ = [  # noqa: RUF022
     "DensityJob",
     "read_density_job",
     "read_deconvolved_weights",
+    "Classification",
+    "read_class_distribution",
+    "read_weights",
     "Atom",
     "fetch_atoms",
     "clear_stash",

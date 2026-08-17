@@ -292,3 +292,46 @@ def test_a_missing_latent_table_is_reported_not_fatal(job):
     assert "Latent table: not read" in out
     assert "Nothing here depends on it" in out
     assert loaded_ensemble("job042").n_frames == 3
+
+
+def test_a_structured_cs_array_is_not_reported_as_needing_unpickling(tmp_path):
+    """The same defect as in the weight reader, and it had to be fixed in both:
+    two npy parsers, one root cause. A cryoSPARC `.cs` needs a column chosen,
+    not a security decision."""
+    from tests.conftest import write_npy
+    from wiggles_em.heterogeneity import _read_npy_latent
+
+    path = write_npy(
+        tmp_path / "particles.cs",
+        descr=[["uid", "<u8"], ["components_mode_0/value", "<f4"]],
+        shape=(3,),
+    )
+    table = _read_npy_latent(path)
+    assert not table.available
+    assert table.unread_reason is not None
+    assert "unpickling" not in table.unread_reason
+    assert "structured array with named columns" in table.unread_reason
+    assert "components_mode_0/value" in table.unread_reason
+
+
+def test_a_truncated_latent_npy_is_reported_not_fatal(tmp_path):
+    """The report-don't-raise contract. `struct.error` is not a ValueError, so an
+    unguarded unpack used to take load_ensemble down with a traceback about
+    buffer sizes on a file that was merely mid-copy."""
+    from tests.conftest import write_npy
+    from wiggles_em.heterogeneity import _read_npy_latent
+
+    path = write_npy(tmp_path / "z.npy", [1.0, 2.0], shape=(4, 2), truncate_body=True)
+    table = _read_npy_latent(path)
+    assert not table.available
+    assert table.unread_reason is not None and "truncated" in table.unread_reason
+
+
+def test_a_latent_npy_stub_is_reported_not_fatal(tmp_path):
+    from wiggles_em.heterogeneity import _read_npy_latent
+
+    path = tmp_path / "z.npy"
+    path.write_bytes(b"\x93NUMPY\x01\x00")
+    table = _read_npy_latent(path)
+    assert not table.available
+    assert table.unread_reason is not None and "truncated" in table.unread_reason

@@ -68,7 +68,7 @@ package = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# "src" for the package; "." because three test modules import helpers as
+# "src" for the package; "." because many test modules import helpers as
 # `tests.conftest`, and without the repo root on the path `uv run pytest` fails
 # collection while `uv run python -m pytest` succeeds — the latter puts the cwd
 # on sys.path itself. A suite that passes one way and not the other is a trap

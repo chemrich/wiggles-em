@@ -88,15 +88,19 @@ jobs:
         # green — "N passed" simply gets smaller. Same shape as the bug where
         # protean's browser job passed with twenty new tests unexecuted.
         #
-        # 634 selected of 649, measured 2026-11-16. The 15 deselected are
+        # 749 selected of 764, measured 2026-12-28. The 15 deselected are
         # test_selection_live.py (11, `live`, needs a running PyMOL),
         # test_mapinfo_live.py (3, `network`, downloads from EMDB) and one in
         # test_qscore.py (`network`, downloads 10EC's validation reports).
         #
-        # Of the 634, 16 skip without optional inputs and one more —
-        # `test_the_palette_matches_pymols_own` — skips unless a `pymol` binary
-        # is on PATH. It is a *skip*, not a deselect, so it is inside this
-        # count: CI collects it and reports it skipped.
+        # Of the 749, 16 skip without optional inputs — including
+        # `test_the_palette_matches_pymols_own`, which skips unless a `pymol`
+        # binary is on PATH. Those are *skips*, not deselects, so they are inside
+        # this count: CI collects them and reports them skipped.
+        #
+        # Keep this paragraph in step with `expected=` below. It has already gone
+        # stale twice, and a comment stating a number the workflow contradicts is
+        # worse than no comment: the next person reconciles the wrong one.
         #
         # `-ne`, not `-lt`. A floor stops guarding the moment the suite outgrows
         # it: at 640 tests a whole file could vanish and still clear a floor of
@@ -109,7 +113,7 @@ jobs:
         # under `-e` kills the step before it can print why. Check pytest's own
         # status first, then count, tolerating grep's empty-match exit.
         run: |
-          expected=634
+          expected=749
           if ! out=$(uv run pytest --collect-only -q 2>&1); then
             echo "::error::pytest could not collect the suite at all — see below."
             printf '%s\n' "${out}" | tail -25
@@ -127,8 +131,9 @@ jobs:
       - name: collection agrees both ways
         # This repo has already shipped a commit (G9) where `uv run pytest` and
         # `uv run python -m pytest` disagreed, because the latter puts the cwd
-        # on sys.path and the former does not, and three test modules import
-        # helpers as `tests.conftest`. `pythonpath = ["src", "."]` is the fix;
+        # on sys.path and the former does not, and test modules import
+        # helpers as `tests.conftest` (18 of them now). `pythonpath = ["src", "."]`
+        # is the fix;
         # this is the guard that it stays fixed, for whoever runs the suite the
         # way the README does not happen to say.
         run: |

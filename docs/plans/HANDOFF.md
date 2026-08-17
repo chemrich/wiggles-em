@@ -151,10 +151,18 @@ Mol\*'s `uncertainty` theme — which is exactly what `scene.py` predicted:
 "they differ in destructiveness, not mechanism". PyMOL stashes originals
 because it has one copy; protean re-sends a display copy and needs no stash.
 
-**Missing:** `Isosurface` needs a volume action (the `cryoem-volumes` branch).
-`Frames`, `Morph` and `Arrows` have no equivalent and must be **refused**. The
-price of that: `Frames` is what `latent_traverse_view` needs, so protean cannot
-do latent traversals until Mol\* grows a movie timeline.
+**Missing:** `Isosurface` needed a volume action (the `cryoem-volumes` branch,
+since merged as protean PR #69/#73). `Morph` and `Arrows` have no equivalent and
+must be **refused**.
+
+**`Frames` was wrongly on that list — corrected 2026-08-17.** protean *can* step
+frames: a `frame` tool over a model-indexed trajectory, covered by a real-browser
+test on a 38-model structure, and Mol\*'s own trajectory transport is disabled by
+protean on purpose rather than absent. `latent_traverse_view` is still
+unavailable there, but because its frames are *isosurfaces* and protean's
+playback indexes *models* — a shape mismatch, not a missing capability. See D4
+in `PROTEAN-INTEGRATION.md`. Anything whose states are atomic models can be
+stepped in protean today.
 
 ---
 

@@ -18,6 +18,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   extension, because downloaded reports get renamed. Standard library only.
   The parsers are byte-identical to upstream's, which is what the
   `divergence` audit checks.
+- **State occupancies.** `Populations` and `WeightSource` — how much of each
+  state there is, carrying *how that was computed*. The taxonomy is read off
+  Evans *et al.*'s Figure 1 rather than invented: estimators that assign each
+  image and then count (`3d_classification`, `hard_assignment`,
+  `soft_assignment`, `latent_histogram`) are biased under real noise, those that
+  fit the whole dataset (`deconvolved`, `ensemble_reweighted`) are not, and
+  `unknown` is its own category rather than a midpoint. Declared, never
+  inferred, default `UNKNOWN` — because at low noise counting *is* fine and
+  "determining the exact noise regime of real data is not possible", so the
+  number can never tell you whether it was safe to compute that way. Only the
+  label can. Includes relative free energies, whose error bars are asymmetric
+  and unbounded above once σ reaches p — which is exactly the rare states this
+  is for. Temperature is never defaulted: it is the pre-vitrification
+  equilibrium temperature, not the grid's.
+- **`read_class_distribution` and `Classification`** (`wiggles_em.relion`) —
+  RELION's `_rlnClassDistribution`, the most widely available state population
+  in cryo-EM and the one Evans *et al.* show to be biased. Reading it is the
+  point: a number nobody labels gets used as though it were a measurement.
+  **Refuses a 2-D classification**, which writes the same block with the same
+  field holding fractions that mean views and image quality rather than
+  conformations — including a file that does not state its dimensionality, since
+  the two are indistinguishable downstream.
+- **`read_weights`** (`wiggles_em.weights`) — the generic door. A weight vector
+  is the same list of floats whatever produced it, so the reader takes a declared
+  `WeightSource` and defaults to `UNKNOWN`. Multidimensional input is refused
+  rather than flattened: reducing a grid or a likelihood matrix to per-state
+  weights is a modelling decision.
+- **`read_density_job`, `DensityJob`, `read_deconvolved_weights`**
+  (`wiggles_em.recovar`) — RECOVAR's conformational-density job, surveyed
+  without unpickling anything. **Reports no occupancy, deliberately**: a state's
+  occupancy is the density integrated over its basin, not the height at its peak,
+  and a sharp narrow peak and a broad low one can be the same height with very
+  different populations. RECOVAR ships no such integration and this package will
+  not invent a basin boundary.
+- `wiggles_em.npy` — one parser for the `.npy` format, shared by the weight and
+  latent readers. Reads only the header to decide whether a file can be read at
+  all, which is what lets a multi-gigabyte cryoSPARC `.cs` be refused without
+  loading it.
 - `wiggles_em.TOOLS` — the tool-level entry points, declared rather than
   inferred. `__all__` also carries value types, conversions and plumbing, and
   no rule separates a tool from those by shape: `map_info` and
@@ -127,6 +165,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not occupancy's.
 - `local_resolution_view` lost `ramp_name`. A ramp is a PyMOL object; no other
   viewer has one to name.
+
+### Fixed
+
+- **A structured array is no longer reported as needing unpickling.** Both `.npy`
+  readers refused a cryoSPARC `.cs` with "holds Python objects, which can only be
+  read by unpickling" — false, since a structured array of numbers needs no
+  unpickling, and harmful, because it sends the reader after a security problem
+  when what they need is to choose a column. Both now name it as a structured
+  array and list its columns. The same misdiagnosis applied to a header with no
+  usable `descr`, which is now reported as malformed rather than dangerous.
+- **`read_weights` dispatches on the file's magic bytes, not its suffix.** A
+  cryoSPARC `.cs` is a `.npy` under another name, so suffix dispatch sent it down
+  the text path and refused it as "no weights found" — true, useless, and it hid
+  the refusal that says what to do. A name that disagrees with the contents is now
+  reported rather than worked around.
+- **A corrupt row in a weight file is refused rather than dropped.** A file
+  reading `0.6 / 0.4 / N/A` came back as two states summing to exactly 1.0, with
+  the third silently gone and the survivors renormalised to cover for it.
+  `read_class_distribution` refuses that case by name and the weight path did the
+  opposite on identical input. A non-numeric line is a header only before the
+  first numeric row.
+- **A truncated `.npy` raises `ValueError` instead of `struct.error`.** The latter
+  is not a `ValueError` subclass, so a half-written file — the ordinary state of
+  one mid-copy — escaped both readers' documented contract, and took
+  `read_latent_table`'s report-don't-raise contract with it: `load_ensemble` died
+  on a traceback about buffer sizes rather than saying the file was truncated.
+- **`read_class_distribution` validates what it is given.** A `dimensionality`
+  argument of `"3"` — the spelling a JSON tool call delivers — used to refuse a
+  valid file with a message that named 3-D and then explained 2-D; a stated
+  dimensionality of `3.7` was rounded *into* the accepted value; `inf` raised
+  `OverflowError` past the guard; and any value other than 3 got the 2-D
+  explanation, so a file stating 4 was told its populations were about 2-D class
+  averages. It also now cross-checks `_rlnNrClasses` against the rows read,
+  refuses a repeated `data_` block or a second `loop_` instead of silently
+  choosing, and strips a `#2` column suffix written without a preceding space.
+- **A class holding essentially no particles no longer prints as `0.00%`**, which
+  is the numeric spelling of "this conformation does not occur" — the claim
+  invariant I3 exists to forbid. The population reports are now inside the I3
+  sweep, which previously enumerated tier-3 views only.
 
 ### Fixed
 

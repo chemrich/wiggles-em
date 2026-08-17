@@ -41,13 +41,12 @@ them by whatever integration your analysis justifies, and
 
 from __future__ import annotations
 
-import ast
 import re
-import struct
 from dataclasses import dataclass
 from pathlib import Path
 
 from wiggles_em.populations import Populations, WeightSource
+from wiggles_em.weights import read_float_rows, read_weights
 
 #: What ``estimate_stable_states`` writes for the full set of maxima. A 2-D
 #: array through ``np.savetxt``, so one state per line.
@@ -143,20 +142,6 @@ def export_instructions() -> str:
     )
 
 
-def _floats(text: str) -> list[list[float]]:
-    """Rows of floats from a ``np.savetxt`` file, blank and comment lines dropped."""
-    rows: list[list[float]] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        try:
-            rows.append([float(part) for part in re.split(r"[,\t ]+", stripped)])
-        except ValueError:
-            continue  # a header line
-    return rows
-
-
 def read_stable_states(directory: str | Path) -> tuple[tuple[float, ...], ...]:
     """Latent coordinates of the density's local maxima.
 
@@ -171,7 +156,7 @@ def read_stable_states(directory: str | Path) -> tuple[tuple[float, ...], ...]:
     directory = Path(directory)
     combined = next(iter(sorted(directory.rglob(STABLE_STATES_FILE))), None)
     if combined is not None:
-        rows = _floats(combined.read_text(errors="replace"))
+        rows = read_float_rows(combined.read_text(errors="replace"), source=combined)
         if rows:
             return tuple(tuple(r) for r in rows)
 
@@ -180,7 +165,7 @@ def read_stable_states(directory: str | Path) -> tuple[tuple[float, ...], ...]:
         match = PER_STATE_PATTERN.match(path.name)
         if match is None:
             continue
-        rows = _floats(path.read_text(errors="replace"))
+        rows = read_float_rows(path.read_text(errors="replace"), source=path)
         if not rows:
             continue
         # One value per line is the 1-D savetxt shape; a single line means the
@@ -220,40 +205,14 @@ def read_density_job(directory: str | Path) -> DensityJob:
     )
 
 
-def _read_npy_1d(path: Path) -> list[float]:
-    """A 1-D ``.npy`` of floats, without numpy and without unpickling.
-
-    Narrower than :mod:`wiggles_em.heterogeneity`'s 2-D latent reader on
-    purpose: a weight vector is one-dimensional, and accepting a 2-D array here
-    would quietly flatten a grid into a list of weights.
-    """
-    raw = path.read_bytes()
-    if raw[:6] != b"\x93NUMPY":
-        raise ValueError(f"{path} is not a .npy file")
-    major = raw[6]
-    size = 2 if major == 1 else 4
-    start = 8 + size
-    (header_len,) = struct.unpack("<H" if major == 1 else "<I", raw[8:start])
-    header = ast.literal_eval(raw[start : start + header_len].decode("latin1").strip())
-
-    descr, shape = header.get("descr"), header.get("shape")
-    if not isinstance(descr, str) or descr.startswith(("|O", "O")):
-        raise ValueError(
-            f"{path} holds Python objects, which can only be read by unpickling, and "
-            f"unpickling runs whatever code the file contains"
-        )
-    fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q"}.get(descr)
-    if fmt is None or header.get("fortran_order"):
-        raise ValueError(f"{path}: unsupported layout {descr!r}")
-    if not (isinstance(shape, tuple) and len(shape) == 1):
-        raise ValueError(
-            f"{path} has shape {shape}, but a weight vector is one-dimensional. If "
-            f"this is the density grid, it still needs integrating over each state's "
-            f"basin — one weight per state — before it can be read as occupancy."
-        )
-    body = raw[start + header_len :]
-    (n,) = shape
-    return [float(v) for v in struct.unpack(f"<{n}{fmt}", body[: n * struct.calcsize(fmt)])]
+#: What a multidimensional array handed to :func:`read_deconvolved_weights`
+#: almost certainly is, and the step still owed. Passed to the generic reader
+#: rather than living in it: only this module knows that RECOVAR's other
+#: plausible array is the density grid.
+GRID_NOT_WEIGHTS_HINT = (
+    " If this is the density grid, it still needs integrating over each state's "
+    "basin — one weight per state — before it can be read as occupancy."
+)
 
 
 def read_deconvolved_weights(
@@ -264,32 +223,29 @@ def read_deconvolved_weights(
 ) -> Populations:
     """Read exported per-state weights and label them as deconvolved.
 
-    Accepts a 1-D ``.npy`` or a text file of one weight per line. The label is
-    :attr:`WeightSource.DECONVOLVED` because the numbers came out of RECOVAR's
-    deconvolution — **the caller is asserting that**, exactly as
+    The RECOVAR-labelled door onto :func:`~wiggles_em.weights.read_weights`,
+    which does the reading. Accepts a 1-D ``.npy`` or a text file of one weight
+    per line.
+
+    The label is :attr:`WeightSource.DECONVOLVED` because the numbers came out of
+    RECOVAR's deconvolution — **the caller is asserting that**, exactly as
     :mod:`wiggles_em.provenance` has callers assert how a volume was made.
     Nothing here inspects the values to decide; a flat histogram and a
-    deconvolved density are the same list of floats.
+    deconvolved density are the same list of floats. That is also why the generic
+    reader exists: the file cannot tell them apart, so only a declared source can.
+
+    Note what this function does **not** read: the density itself. Weights come
+    from integrating it over each state's basin, which RECOVAR does not ship and
+    this package will not invent — see :meth:`DensityJob.report` and
+    :func:`export_instructions`.
 
     Raises:
         ValueError: unreadable, empty, or not one-dimensional.
     """
-    path = Path(path)
-    if path.suffix == ".npy":
-        weights = _read_npy_1d(path)
-    else:
-        rows = _floats(path.read_text(errors="replace"))
-        if any(len(r) > 1 for r in rows):
-            raise ValueError(
-                f"{path} has more than one value per line. A weight vector is one "
-                f"weight per state; a grid needs integrating over each basin first."
-            )
-        weights = [r[0] for r in rows]
-    if not weights:
-        raise ValueError(f"{path}: no weights found")
-    return Populations.declare(
-        weights,
+    return read_weights(
+        path,
         WeightSource.DECONVOLVED,
         uncertainty=uncertainty,
         temperature_k=temperature_k,
+        multidimensional_hint=GRID_NOT_WEIGHTS_HINT,
     )
