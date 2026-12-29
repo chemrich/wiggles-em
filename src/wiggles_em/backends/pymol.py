@@ -694,9 +694,10 @@ class PymolBackend:
     def _scatter(self, op: Scatter) -> None:
         raise Refused(
             "Scatter is defined so invariant I2 can name what it forbids, and "
-            "no view emits it. Motion is recoverable from a heterogeneity "
-            "method and populations are not, so a latent scatter renders a "
-            "claim the data does not support."
+            "no view emits it. Heterogeneity methods recover motion well, while "
+            "turning latent coordinates into population counts is the step that "
+            "most often fails under noise, so a latent scatter invites a claim "
+            "the plot cannot support."
         )
 
 

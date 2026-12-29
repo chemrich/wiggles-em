@@ -141,10 +141,11 @@ def test_a_latent_view_without_a_method_renders_nothing(tmp_path):
 def test_no_view_anywhere_emits_a_latent_scatter(tmp_path):
     """I2 stated positively: Scatter exists so this test can name it.
 
-    Motion is recoverable from a heterogeneity method and populations are not,
-    so the rendering users most want from latent space is the one the evidence
-    says is most often wrong. FakeBackend refuses a Scatter outright, so this
-    holds however a view is later changed.
+    Heterogeneity methods recover motion well, while turning latent coordinates
+    into population counts is the step that most often fails under noise (via
+    the base-rate fallacy), so the rendering users most want from latent space
+    is the one the evidence says is most often wrong. FakeBackend refuses a
+    Scatter outright, so this holds however a view is later changed.
     """
     for label, result in _all_tier3_results(tmp_path).items():
         if not isinstance(result, tuple) or result[1] is None:

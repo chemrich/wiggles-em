@@ -822,8 +822,11 @@ class Scatter(SceneOp):
 
     **Defined but never emitted, deliberately.** Invariant I2 is that no view
     draws an unlabelled latent plot, and the rendering users most want from
-    latent space is the one the evidence says is most often wrong: motion is
-    recoverable from a heterogeneity method, populations are not.
+    latent space is the one the evidence says is most often wrong. Motion is
+    recovered well and volumes can still hold states that reported populations
+    drop; what fails most often is turning images or latent coordinates into
+    population numbers, where per-image counting estimators suffer the
+    base-rate fallacy under noise.
 
     It exists so the invariant test can name the thing it forbids. A test that
     asserts an absence needs the absent thing to have a name, or it passes
