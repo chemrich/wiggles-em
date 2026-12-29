@@ -7,6 +7,10 @@ __pycache__/
 dist/
 *.egg-info/
 
+# Local OS and editor clutter
+.DS_Store
+.claude
+
 # **The symlinks into ../wiggles are gone** (2026-08-16). The compendium,
 # SPEC.md, PUBLICATION-GATE.md, REPOSITORIES.md and MOVING.md used to be
 # symlinked in from the private `wiggles` repo and ignored here by name. They
