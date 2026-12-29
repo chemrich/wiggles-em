@@ -1,11 +1,11 @@
-.venv/
-__pycache__/
+.venv
+__pycache__
 *.pyc
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-dist/
-*.egg-info/
+.pytest_cache
+.ruff_cache
+.mypy_cache
+dist
+*.egg-info
 
 # Local OS and editor clutter
 .DS_Store
