@@ -25,9 +25,10 @@ jobs:
   lint:
     name: lint and types
     runs-on: ubuntu-latest
-    # Once, not per Python version. Ruff pins `target-version = "py310"` and
-    # mypy pins `python_version = "3.10"`, so both answer the same on every
-    # interpreter in the matrix below and running them four times would buy
+    # Once, not per Python version. Dev and CI run on 3.12, while ruff pins
+    # `target-version = "py311"` and mypy pins `python_version = "3.11"` so
+    # 3.12-only syntax cannot break consumers (protean/MCPymol) on 3.11. Both
+    # answer the same across the matrix below, so running them twice would buy
     # nothing.
     steps:
       - uses: actions/checkout@v7
@@ -35,10 +36,9 @@ jobs:
         with:
           enable-cache: true
           # Pinned so this job does not silently change interpreter when GitHub
-          # bumps `ubuntu-latest`. 3.10 because that is the version both tools
-          # are configured to *analyse* for; running and analysing on the same
-          # version keeps the job's behaviour explainable.
-          python-version: "3.10"
+          # bumps `ubuntu-latest`. Runs on 3.12 (the repo's dev default) while
+          # static analysis still targets 3.11 for consumer compatibility.
+          python-version: "3.12"
       - name: uv sync
         # --locked fails if uv.lock has drifted from pyproject.toml, rather
         # than silently resolving something else and testing that instead.
@@ -53,6 +53,44 @@ jobs:
         run: uv run ruff format --check
       - name: mypy
         run: uv run mypy
+      - name: guard against trailing slashes in .gitignore
+        # A trailing slash matches a directory and not a symlink to one.
+        run: |
+          if hits=$(grep -n '^[^#].*/$' .gitignore); then
+            echo "::error::Trailing slash in .gitignore (breaks symlink ignoring):"
+            printf '%s\n' "${hits}"
+            exit 1
+          fi
+      - name: guard against private/ leakage
+        # Refuse tracked files under private/ and literal private/ path
+        # references in public code/tests/README (exempting macOS system paths
+        # like /private/etc/ssl/cert.pem).
+        run: |
+          tracked=$(git ls-files private)
+          if [ -n "${tracked}" ]; then
+            echo "::error::Files under private/ are tracked in git:"
+            printf '%s\n' "${tracked}"
+            exit 1
+          fi
+          uv run python -c '
+          import pathlib, re, sys
+          pat = re.compile(r"(?<![A-Za-z0-9_])private/")
+          sys_path = re.compile(r"/private/(?:etc|var|tmp)/")
+          bad = []
+          for root in ("src", "tests", "README.md"):
+              p = pathlib.Path(root)
+              paths = [p] if p.is_file() else sorted(p.rglob("*"))
+              for f in paths:
+                  if not f.is_file() or "__pycache__" in f.parts or f.suffix == ".pyc":
+                      continue
+                  for i, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                      if pat.search(sys_path.sub("", line)):
+                          bad.append(f"{f}:{i}:{line}")
+          if bad:
+              print("::error::Literal private/ path reference found in public files:")
+              print("\n".join(bad))
+              sys.exit(1)
+          '
 
   tests:
     name: tests (py${{ matrix.python-version }})
@@ -62,9 +100,9 @@ jobs:
       # affected instead of only the first to trip.
       fail-fast: false
       matrix:
-        # The four the classifiers in pyproject.toml advertise. Until this
-        # workflow existed, nothing tested any of them.
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        # The two versions pyproject.toml classifiers advertise: the >=3.11
+        # consumer floor (protean/MCPymol) and the 3.12 dev default.
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -157,3 +195,48 @@ jobs:
       - name: pytest
         # Run it the way the README tells a contributor to run it.
         run: uv run pytest -q
+
+  divergence-preview:
+    name: divergence preview (advisory)
+    # Non-blocking PR-time signal when src/ changes. Because this installs
+    # MCPymol at its moving `main`, failures can reflect upstream drift rather
+    # than the PR itself; the weekly divergence.yml workflow remains the
+    # scheduled audit.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history so the three-dot diff against the base ref has a merge base.
+          fetch-depth: 0
+
+      - name: check if src/ changed
+        id: changes
+        run: |
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if grep -q '^src/' <<< "${changed}"; then
+            echo "src_changed=true" >> "${GITHUB_OUTPUT}"
+            echo "src/ changed — running advisory divergence check."
+          else
+            echo "src_changed=false" >> "${GITHUB_OUTPUT}"
+            echo "No changes under src/ — skipping divergence preview."
+          fi
+
+      - uses: astral-sh/setup-uv@v7
+        if: steps.changes.outputs.src_changed == 'true'
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: uv sync
+        if: steps.changes.outputs.src_changed == 'true'
+        run: uv sync --locked --dev
+
+      - name: install MCPymol from source
+        if: steps.changes.outputs.src_changed == 'true'
+        run: uv pip install 'mcpymol @ git+https://github.com/chemrich/MCPymol@main'
+
+      - name: divergence audit (non-blocking)
+        if: steps.changes.outputs.src_changed == 'true'
+        run: uv run python tools/check_divergence.py

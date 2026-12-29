@@ -245,7 +245,7 @@ def probe_behaviour(upstream: ModuleType, here: ModuleType) -> tuple[list[str], 
 
 #: The smallest header both sides accept. Statistics are deliberately usable so
 #: a probe fails on the rule under test rather than on an rms=-1 refusal.
-_MINIMAL_HEADER = {
+_MINIMAL_HEADER: dict[str, Any] = {
     "path": "probe.mrc",
     "byte_order": "<",
     "mode": 2,

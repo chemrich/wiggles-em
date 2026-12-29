@@ -3,7 +3,7 @@ name = "wiggles-em"
 version = "0.1.0"
 description = "Viewer-neutral cryo-EM views: occupancy, heterogeneity, local resolution, and the refusals that keep them honest"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [
     { name = "chemrich" },
@@ -26,10 +26,8 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Topic :: Scientific/Engineering :: Visualization",
 ]
@@ -84,7 +82,9 @@ markers = [
 ]
 
 [tool.ruff]
-target-version = "py310"
+# Dev and CI run on 3.12, while static analysis targets 3.11 so 3.12-only
+# syntax cannot break consumers (protean/MCPymol) on Python 3.11.
+target-version = "py311"
 line-length = 100
 # Ruff formats Python code blocks inside Markdown, and `docs/plans` is prose:
 # its snippets are design sketches and historical records, not shipping code.
@@ -108,12 +108,16 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 #   RUF001/RUF002/RUF003  intentional en dashes in prose strings, docstrings
 #          and comments. The docstrings quote real ranges ("±5–15%", "0–1")
 #          and a hyphen there would misstate them.
-ignore = ["E701", "E501", "SIM105", "RUF001", "RUF002", "RUF003"]
+#   UP042  keep `(str, Enum)` over `StrEnum` (unsafe fix: changes `str(member)`
+#          from `"Cls.NAME"` to `"value"` and breaks parity with mcpymol.wiggles).
+ignore = ["E701", "E501", "SIM105", "RUF001", "RUF002", "RUF003", "UP042"]
 
 [tool.mypy]
-files = ["src"]
-python_version = "3.10"
+files = ["src", "tools"]
+# Dev and CI run on 3.12, while mypy targets 3.11 so 3.12-only syntax or
+# stdlib additions cannot break consumers (protean/MCPymol) on Python 3.11.
+python_version = "3.11"
 ignore_missing_imports = true
 warn_redundant_casts = true
-warn_unused_ignores = false
+warn_unused_ignores = true
 check_untyped_defs = true

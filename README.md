@@ -124,11 +124,16 @@ uv run ruff format     # --check in CI; run it without --check before pushing
 uv run mypy
 ```
 
-CI runs `uv sync --locked --dev` and all four checks: `pytest` on Python 3.10,
-3.11, 3.12 and 3.13 (also asserting the collected count matches `ci.yml` and
-that `uv run pytest` and `uv run python -m pytest` agree), and `ruff` and
-`mypy` once each — both are configured to target 3.10 regardless of the
-interpreter they run on, so a matrix would repeat one answer four times.
+Development and CI default to Python 3.12 (`.python-version`) while keeping
+`requires-python = ">=3.11"` for downstream consumers. CI runs `pytest` on
+Python 3.11 and 3.12 (also asserting the collected count matches `ci.yml` and
+that `uv run pytest` and `uv run python -m pytest` agree), and runs `ruff`,
+`mypy`, and two hygiene guards once each in `lint and types` (checking
+`.gitignore` for trailing slashes and `src/`, `tests/`, and `README.md` for
+leaked unpublished paths). Static analysis targets Python 3.11 so 3.12-only
+syntax cannot break consumers on 3.11. On pull requests that touch `src/`, an
+advisory `divergence preview` job also runs `tools/check_divergence.py` without
+blocking merges.
 
 Two suites stay out of CI and have to be run by hand:
 
