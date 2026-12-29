@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from wiggles_em import npy
 from wiggles_em.mapinfo import MapHeader, read_map_header
 from wiggles_em.port import PortError, PymolPort, call
 from wiggles_em.provenance import Provenance, declare
@@ -329,55 +330,43 @@ def _read_text_latent(path: Path) -> LatentTable:
 
 
 def _read_npy_latent(path: Path) -> LatentTable:
-    """Parse a plain ``.npy`` array without numpy and without unpickling.
+    """A 2-D ``.npy`` latent table, via the shared parser in :mod:`wiggles_em.npy`.
 
-    The format is documented and simple: a magic string, a header dict, then
-    raw little-endian data. Object arrays are refused rather than unpickled —
-    reading one executes whatever is inside it.
+    **This function reports and never raises**, which is the contract
+    :func:`read_latent_table` and :func:`load_ensemble` are built on: an
+    unreadable latent table is a normal thing to find, and it withholds the
+    latent views rather than failing the load. So every refusal the shared parser
+    raises is caught here and turned into an ``unread_reason``.
+
+    That mattered more than it looks. The parser used to live here in its own
+    copy, and its ``struct.unpack`` calls were unguarded — ``struct.error`` is
+    **not** a ``ValueError`` — so a half-written ``z.npy``, the ordinary state of
+    a file mid-rsync, took ``load_ensemble`` down with a traceback about buffer
+    sizes instead of saying the file was truncated.
     """
-    import ast
-    import struct
-
     try:
-        raw = path.read_bytes()
+        header = npy.read_header(path)
     except OSError as exc:
         return LatentTable(source=path, unread_reason=f"could not read: {exc}")
+    except ValueError as exc:
+        return LatentTable(source=path, unread_reason=str(exc))
 
-    if raw[:6] != b"\x93NUMPY":
-        return LatentTable(source=path, unread_reason="not a .npy file")
-
-    major = raw[6]
-    header_len_size = 2 if major == 1 else 4
-    start = 8 + header_len_size
-    (header_len,) = struct.unpack("<H" if major == 1 else "<I", raw[8:start])
-    try:
-        header = ast.literal_eval(raw[start : start + header_len].decode("latin1").strip())
-    except (ValueError, SyntaxError) as exc:
-        return LatentTable(source=path, unread_reason=f"unreadable header: {exc}")
-
-    descr, shape = header.get("descr"), header.get("shape")
-    if not isinstance(descr, str) or descr.startswith(("|O", "O")):
+    if header.ndim != 2:
         return LatentTable(
-            source=path,
-            unread_reason=(
-                "array holds Python objects, which can only be read by unpickling, "
-                "and unpickling runs whatever code the file contains"
-            ),
+            source=path, unread_reason=f"expected a 2-D array, got shape {header.shape}"
         )
-    fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q"}.get(descr)
-    if fmt is None or header.get("fortran_order"):
-        return LatentTable(source=path, unread_reason=f"unsupported layout {descr!r}/fortran_order")
-    if not (isinstance(shape, tuple) and len(shape) == 2):
-        return LatentTable(source=path, unread_reason=f"expected a 2-D array, got shape {shape}")
 
-    body = raw[start + header_len :]
-    n_rows, n_cols = shape
-    values = struct.unpack(
-        f"<{n_rows * n_cols}{fmt}", body[: n_rows * n_cols * struct.calcsize(fmt)]
-    )
-    rows = tuple(
-        tuple(float(v) for v in values[i * n_cols : (i + 1) * n_cols]) for i in range(n_rows)
-    )
+    try:
+        values = npy.read_values(header)
+    except OSError as exc:
+        return LatentTable(source=path, unread_reason=f"could not read: {exc}")
+    except ValueError as exc:
+        return LatentTable(source=path, unread_reason=str(exc))
+
+    _, n_cols = header.shape
+    if n_cols == 0:
+        return LatentTable(source=path, unread_reason="latent table has no columns")
+    rows = tuple(tuple(values[i : i + n_cols]) for i in range(0, header.count - n_cols + 1, n_cols))
     return LatentTable(source=path, rows=rows)
 
 

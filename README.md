@@ -29,23 +29,31 @@ runtime dependencies at all** — the MRC reader is `struct`, the `.npy` reader
 parses the header rather than importing numpy, and the ensemble maths is a
 mean and a root-mean-square.
 
-A host supplies a port and wraps the views:
+A host reads data through a port, calls a view, and hands the returned `Scene`
+to a backend:
 
 - [MCPymol](https://github.com/chemrich/MCPymol) drives PyMOL.
 - [protean](https://github.com/chemrich/protean) drives Mol\* in a browser.
 
 ```python
-from wiggles_em import occupancy_view
+from wiggles_em import fetch_atoms, occupancy_view
 from wiggles_em.port import BridgePort
 
-print(occupancy_view(BridgePort(), "6xyz"))
+atoms = fetch_atoms(BridgePort(), "6xyz")
+report, scene = occupancy_view(atoms, "6xyz")
+print(report)
 ```
 
-Every view takes a port as its first argument, which is right for testing and
-wrong for a tool a model calls — so hosts wrap them. That boundary is the whole
-integration surface.
+Views are pure: they take data that has already been read (such as `atoms` and
+an object name) and return `(report, scene)` — a text report and a
+viewer-neutral `Scene` value to pass to a backend (such as
+`wiggles_em.backends.pymol.draw` for PyMOL). The loaders (`load_map`,
+`load_ensemble`) stay separate and still take a port so they can confirm an
+object arrived after loading. That boundary is the whole integration surface.
 
 ## The views
+
+`TOOLS` lists 13 entry points across three tiers:
 
 | Tier | Views |
 |---|---|
@@ -53,8 +61,27 @@ integration surface.
 | Maps | `map_info`, `load_map`, `density_view`, `local_resolution_view` |
 | Heterogeneity | `load_ensemble`, `latent_traverse_view`, `deformation_view`, `composition_view` |
 
-Plus `restore_bfactors`, because several views push a scalar through the
-B-factor column and saying so is not the same as undoing it.
+`restore_bfactors` sits outside `TOOLS` (which is why `TOOLS` has 13 entries
+rather than 14): it is plumbing that undoes a side effect of views that push a
+scalar through the B-factor column.
+
+### Population and reader modules
+
+Five modules are **readers and data models, not views** — they draw nothing
+and return no `Scene`:
+
+- `populations` — state population weights (`Populations`), their declared
+  estimator (`WeightSource`, defaulting to `UNKNOWN`), and banners stating what
+  that estimator can support.
+- `relion` — reads 3D-classification class distributions from RELION
+  `*_model.star` files, refusing 2D classifications and labelling the weights
+  `THREE_D_CLASSIFICATION`.
+- `weights` — reads a 1-D weight vector from `.npy` or text with an explicit
+  `WeightSource` (defaulting to `UNKNOWN`).
+- `recovar` — reads RECOVAR stable-state coordinates and deconvolved weights,
+  refusing density `.pkl` files rather than unpickling them.
+- `npy` — shared, dependency-free `.npy` parser that reads headers first and
+  refuses object arrays.
 
 ### Two things named "occupancy"
 
@@ -71,28 +98,35 @@ its sense.
   deliberate exception is `load_ensemble` declaring `GENERATED`, which asserts
   the conservative direction.
 - **I2** — no unlabelled latent plot. `latent_traverse_view` draws no latent
-  scatter and estimates no density, because motion is recoverable from a
-  heterogeneity method and populations are not.
+  scatter and estimates no density. Turning volumes or particle images into
+  population numbers is the unreliable step: in the community challenge,
+  submitted volumes often still contained states that reported populations
+  omitted, and per-image counting commits the base-rate fallacy under real
+  noise.
 - **I3** — a gap is not an absence. Missing density means the method did not
   resolve something there; it does not mean nothing is there.
 
 ## Install
 
 ```bash
-pip install wiggles-em
+pip install "wiggles-em @ git+https://github.com/chemrich/wiggles-em"
 ```
+
+PyPI publication is deferred indefinitely; install directly from GitHub.
 
 ## Development
 
 ```bash
 uv sync
-uv run pytest          # the whole suite, with no viewer installed
+uv run pytest          # default suite (excludes live and network markers), with no viewer installed
 uv run ruff check
 uv run ruff format     # --check in CI; run it without --check before pushing
 uv run mypy
 ```
 
-CI runs all four: `pytest` on Python 3.10, 3.11, 3.12 and 3.13, and `ruff` and
+CI runs `uv sync --locked --dev` and all four checks: `pytest` on Python 3.10,
+3.11, 3.12 and 3.13 (also asserting the collected count matches `ci.yml` and
+that `uv run pytest` and `uv run python -m pytest` agree), and `ruff` and
 `mypy` once each — both are configured to target 3.10 regardless of the
 interpreter they run on, so a matrix would repeat one answer four times.
 
@@ -100,13 +134,14 @@ Two suites stay out of CI and have to be run by hand:
 
 ```bash
 uv run pytest -m live      # drives a running PyMOL; CLEARS ITS SESSION
-uv run pytest -m network   # downloads real maps from EMDB; run before a release
+uv run pytest -m network   # hits external APIs (EMDB maps and validation reports); run before a release
 ```
 
-`FakePort` records commands and replays canned query results, so every view is
-testable without a viewer. It raises on an unstubbed *data* query rather than
-returning `None`, so a view asking for something the test did not set up fails
-loudly instead of silently rendering nothing.
+Views return `(report, scene)` directly and are testable without a viewer or a
+fake. `FakePort` records commands and replays canned query results for
+loaders, atom reads, and the PyMOL backend. It raises on an unstubbed *data*
+query rather than returning `None`, so a call asking for something the test did
+not set up fails loudly instead of silently rendering nothing.
 
 `map_info` also runs as a CLI, which is the quickest way to check a real
 deposition:

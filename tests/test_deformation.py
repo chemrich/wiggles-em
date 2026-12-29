@@ -1,6 +1,6 @@
 """Tests for deformation_view — the well-supported tool, and its one boundary.
 
-Motion survives blind testing; populations do not. So the assertions here are
+Motion is well supported; reported populations are the least reliable. So the assertions here are
 about getting the motion right, plus one that matters more than it looks: the
 report must never let an arrow be read as a population. An arrow is a statement
 about where density moved, not about how many particles moved that way, and

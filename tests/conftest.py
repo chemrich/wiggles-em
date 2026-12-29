@@ -28,6 +28,71 @@ def _isolate_module_state():
     forget()
 
 
+#: ``.npy`` descriptors :func:`write_npy` can pack a body for. A descriptor
+#: outside this map writes a header and no body, which is all the object-array
+#: and unsupported-layout tests need — the reader refuses before reading a byte
+#: of it.
+_NPY_PACK = {"<f8": "d", "<f4": "f", "<i4": "i", "<i8": "q"}
+
+
+def write_npy(path, values=(), *, descr="<f8", shape=None, truncate_body=False):
+    """A minimal ``.npy``, laid out the way numpy lays one out.
+
+    One implementation, because `wiggles_em.npy` is the only parser of this format
+    in the package and hand-rolled copies of the header arithmetic are how a
+    fixture ends up subtly different from the file it is meant to imitate.
+
+    **The padding is the part that was wrong.** numpy pads the header so that
+    ``len(magic + version + header_len + header)`` is a multiple of 64, which puts
+    the array data on a 64-byte boundary — and the trailing newline counts inside
+    that. This helper used to align the header *before* adding the newline, so
+    every fixture came out one byte off and a reader that located the body by
+    rounding up to the next 64-byte boundary — a legitimate reading of the spec —
+    would have passed the whole suite and failed on every real file.
+
+    ``shape`` defaults to 1-D over ``values``; pass it to write a grid, whose
+    refusal is the point of several tests, and note numpy's 1-D trailing comma
+    (``(3,)`` not ``(3)``). A structured ``descr`` is a list of ``(name, format)``
+    **tuples**, which is what numpy writes and what makes a cryoSPARC ``.cs``
+    unreadable as a plain table. ``truncate_body`` writes a header promising more
+    values than follow it, for the truncation refusals.
+    """
+    import struct
+
+    shape = shape if shape is not None else (len(values),)
+    fmt = _NPY_PACK.get(descr) if isinstance(descr, str) else None
+    count = 1
+    for dim in shape:
+        count *= dim
+    if fmt and not truncate_body and values and count != len(values):
+        raise AssertionError(
+            f"write_npy: shape {shape} promises {count} value(s) but {len(values)} were "
+            f"given. A header that disagrees with its body is a real failure mode, but "
+            f"it has to be asked for with truncate_body=True, not stumbled into."
+        )
+
+    if isinstance(descr, list):
+        rendered = "[" + ", ".join(f"('{n}', '{f}')" for n, f in descr) + "]"
+    else:
+        rendered = f"'{descr}'"
+    header = f"{{'descr': {rendered}, 'fortran_order': False, 'shape': ({dims_of(shape)}), }}"
+    # +1 for the newline that closes the header: it is inside the aligned length.
+    header += " " * ((-(10 + len(header) + 1)) % 64) + "\n"
+
+    # A structured descriptor cannot index the pack table (it is a list, and
+    # unhashable) and needs no body: every reader refuses it on the header alone.
+    body = struct.pack(f"<{len(values)}{fmt}", *values) if fmt and values else b""
+    path.write_bytes(
+        b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode("latin1") + body
+    )
+    return path
+
+
+def dims_of(shape) -> str:
+    """numpy's shape rendering, including the 1-D trailing comma."""
+    return ", ".join(str(d) for d in shape) + ("," if len(shape) == 1 else "")
+
+
 def atom_rows(rows) -> list[tuple]:
     """Pad ``(chain, resi, resn, name, alt, q, b)`` rows out to ATOM_EXPR.
 

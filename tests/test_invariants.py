@@ -141,10 +141,11 @@ def test_a_latent_view_without_a_method_renders_nothing(tmp_path):
 def test_no_view_anywhere_emits_a_latent_scatter(tmp_path):
     """I2 stated positively: Scatter exists so this test can name it.
 
-    Motion is recoverable from a heterogeneity method and populations are not,
-    so the rendering users most want from latent space is the one the evidence
-    says is most often wrong. FakeBackend refuses a Scatter outright, so this
-    holds however a view is later changed.
+    Heterogeneity methods recover motion well, while turning latent coordinates
+    into population counts is the step that most often fails under noise (via
+    the base-rate fallacy), so the rendering users most want from latent space
+    is the one the evidence says is most often wrong. FakeBackend refuses a
+    Scatter outright, so this holds however a view is later changed.
     """
     for label, result in _all_tier3_results(tmp_path).items():
         if not isinstance(result, tuple) or result[1] is None:
@@ -193,3 +194,58 @@ def test_both_occupancy_tools_name_their_sense(tmp_path):
     # And as values, so the two can be told apart without reading the prose.
     assert {legend.sense for legend in scene1.legends} == {Sense.ATOM_OCCUPANCY}
     assert {legend.sense for legend in scene2.legends} == {Sense.PARTICLE_COMPOSITION}
+
+
+# ── I3, extended: the population reports ─────────────────────────────────────
+#
+# `_all_tier3_reports` enumerates tier-3 *views*, so the population readers were
+# outside the sweep entirely — and `contains_absence_claim`'s own docstring says
+# it is public "so the invariant can be asserted over any report this package
+# grows later". These are that later.
+
+
+def _all_population_reports(tmp_path) -> dict[str, str]:
+    """Every report surface the population readers can produce, refusals aside.
+
+    Includes the awkward shapes on purpose: a class holding essentially nothing,
+    and a job with no stable states — both cases where a report is most tempted
+    to say a state is not there.
+    """
+    from wiggles_em.recovar import read_density_job
+    from wiggles_em.relion import read_class_distribution
+
+    star = tmp_path / "run_it025_model.star"
+    star.write_text(
+        "\ndata_model_general\n\n_rlnReferenceDimensionality 3\n_rlnNrClasses 3\n"
+        "\ndata_model_classes\n\nloop_\n_rlnReferenceImage #1\n_rlnClassDistribution #2\n"
+        "a.mrc 0.7\nb.mrc 0.3\nc.mrc 1e-9\n"
+    )
+    empty = tmp_path / "bare_job"
+    empty.mkdir()
+
+    return {
+        "read_class_distribution": read_class_distribution(star).report(),
+        "read_class_distribution/banner": read_class_distribution(star).populations.banner(),
+        "read_density_job/no states": read_density_job(empty).report(),
+        "read_density_job/missing dir": read_density_job(tmp_path / "absent").report(),
+    }
+
+
+def test_no_population_report_contains_an_absence_claim(tmp_path):
+    offenders = {
+        label: contains_absence_claim(report)
+        for label, report in _all_population_reports(tmp_path).items()
+        if contains_absence_claim(report)
+    }
+    assert not offenders, f"I3 breached: {offenders}"
+
+
+def test_the_detector_fires_on_a_doctored_population_report(tmp_path):
+    """Guards the guard, as above: a sweep whose detector never fires over these
+    particular strings proves nothing about them."""
+    doctored = _all_population_reports(tmp_path)["read_class_distribution"]
+    # A phrase the detector actually knows. "not present in the sample" is not in
+    # ABSENCE_CLAIMS, and using it here would have made this guard vacuous while
+    # looking like the strongest test in the file.
+    doctored += "\n  That class is unpopulated."
+    assert contains_absence_claim(doctored) == "unpopulated"

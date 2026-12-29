@@ -52,13 +52,19 @@ import inspect
 from types import ModuleType
 from typing import Any
 
-#: Modules expected on one side only, with the reason. Both entries are
-#: structural: upstream owns the MCP tool boundary, this package owns the
-#: viewer-neutral seam, and neither wants the other's.
+#: Modules expected on one side only, with the reason. Structural entries cover
+#: the MCP tool boundary upstream and the viewer-neutral seam here; the rest are
+#: population data models and file readers that live in `wiggles-em`, draw
+#: nothing, and stay outside MCPymol's PyMOL view layer unless/until ported.
 MODULE_EXEMPT = {
     "tools": "upstream only — MCPymol's MCP tool boundary; this package registers nothing",
     "scene": "here only — the viewer-neutral seam; upstream calls PyMOL directly",
     "backends": "here only — Scene lowering, which upstream has no need of",
+    "populations": "here only — viewer-neutral population data model; not yet in MCPymol",
+    "recovar": "here only — RECOVAR conformational-density reader; draws nothing, not yet in MCPymol",
+    "npy": "here only — stdlib-only `.npy` array reader; draws nothing, not yet in MCPymol",
+    "relion": "here only — RELION 3D-classification population reader; draws nothing, not yet in MCPymol",
+    "weights": "here only — generic weight-vector reader; draws nothing, not yet in MCPymol",
 }
 
 #: Public names upstream with no counterpart here, with the reason.

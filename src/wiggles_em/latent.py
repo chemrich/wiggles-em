@@ -137,12 +137,16 @@ FRAME_QUALITY_LEGEND = (
 )
 
 POPULATION_LEGEND = (
-    "NO POPULATION IS SHOWN, deliberately. Cryo-EM heterogeneity methods recover "
-    "motion reliably and relative populations unreliably; those are different "
-    "claims and a viewer conflates them constantly. This tool renders the motion. "
-    "It draws no latent scatter and estimates no density, because the rendering "
-    "users most want from latent space is the one the evidence says is most often "
-    "wrong."
+    "NO POPULATION IS SHOWN, deliberately. Heterogeneity methods recover motion "
+    "well, produce volumes whose quality varies frame to frame, and give the least "
+    "reliable population figures — not because cryo-EM cannot hold that "
+    "information (in the Flatiron challenge, about half the submissions still held "
+    "the hidden middle state in their volumes while dropping it from reported "
+    "populations), but because turning volumes or images into population numbers is "
+    "a separate calculation where per-image counting estimators suffer the "
+    "base-rate fallacy under noise. This tool renders the motion. It draws no "
+    "latent scatter and estimates no density; report populations separately, "
+    "labelled with the method that computed them."
 )
 
 
